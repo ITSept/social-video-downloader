@@ -77,43 +77,62 @@ router.post("/fetch-info", async (req, res) => {
     const seenAudioKeys = new Set();
 
     data.formats.forEach((f) => {
-      if (!f.url) return;
-
       const isVideo = f.vcodec !== "none";
       const isAudio = f.acodec !== "none";
       const resolution = f.height ? `${f.height}p` : null;
       const ext = (f.ext || "unknown").toLowerCase();
-
       const filesizeRaw = f.filesize || f.filesize_approx;
       const filesizeMB =
         typeof filesizeRaw === "number"
           ? Math.round((filesizeRaw / 1024 / 1024) * 10) / 10
           : null;
 
-      if (isVideo && resolution && filesizeMB) {
-        const key = `${resolution}-${ext}`;
+      if (isVideo && resolution) {
+        const key = `${f.format_id}-${resolution}-${ext}`;
         if (!seenVideoKeys.has(key)) {
           seenVideoKeys.add(key);
           videoFormats.push({
+            formatId: f.format_id,
             resolution,
             ext,
             filesize: filesizeMB,
-            url: f.url,
+            fps: f.fps || null,
+            vcodec: f.vcodec,
+            acodec: f.acodec,
+            hasUrl: !!f.url,
+            url: f.url || null,
           });
         }
       }
 
-      if (!isVideo && isAudio && filesizeMB) {
-        const key = `${ext}-${filesizeMB}`;
+      if (!isVideo && isAudio) {
+        const key = `${f.format_id}-${ext}-${filesizeMB}`;
         if (!seenAudioKeys.has(key)) {
           seenAudioKeys.add(key);
           audioFormats.push({
+            formatId: f.format_id,
             ext,
             bitrate: f.abr ? `${f.abr} kbps` : null,
             filesize: filesizeMB,
-            url: f.url,
+            acodec: f.acodec,
+            hasUrl: !!f.url,
+            url: f.url || null,
           });
         }
+      }
+    });
+
+    // (Optional) Create combined formats (for UI convenience)
+    const combinedFormats = [];
+    videoFormats.forEach((v) => {
+      if (!v.hasUrl) {
+        audioFormats.forEach((a) => {
+          combinedFormats.push({
+            label: `${v.resolution} + ${a.bitrate}`,
+            formatId: `${v.formatId}+${a.formatId}`,
+            note: "Gabungan video + audio",
+          });
+        });
       }
     });
 
@@ -124,6 +143,7 @@ router.post("/fetch-info", async (req, res) => {
       uploader: data.uploader,
       videoFormats,
       audioFormats,
+      combinedFormats, // Optional: for UI dropdown
     };
 
     await setCache(cacheKey, result);
